@@ -410,7 +410,7 @@ function woordStroom(set,voorkeur,deel){
  return ()=>{const src=(nw.length&&Math.random()<deel)?nw:all;let w;for(let i=0;i<10;i++){w=wkies(src);if(!rec.includes(w))break;}rec.push(w);if(rec.length>Math.min(8,src.length-1))rec.shift();return w;};
 }
 /* in de verhalen staat "Ceriel": vervang door de naam van wie typt, als die naam al met de geleerde letters kan */
-const metNaam=(z,set)=>z.indexOf('Ceriel')<0||!S.naam||S.naam==='Ceriel'?z:z.replace(/Ceriel/g,past(S.naam,set)?S.naam:'Inko');
+const metNaam=(z,set)=>z.indexOf('Ceriel')<0||!S.naam||S.naam==='Ceriel'?z:z.replace(/Ceriel/g,()=>past(S.naam,set)?S.naam:'Inko');
 function zinnen(n,set,vanaf=1){let z=[];for(let i=vanaf;i<=n;i++)if(STORIES[i])z=z.concat(STORIES[i].zinnen,STORIES[i].oef||[]);return z.map(s=>metNaam(s,set)).filter(s=>past(s,set));}
 const oefN=k=>((STORIES[k]&&STORIES[k].oef)||[]).map(z=>metNaam(z,letters(k)));
 function lijstStroom(list){const rec=[];return ()=>{let w;for(let i=0;i<10;i++){w=pick(list);if(!rec.includes(w))break;}rec.push(w);if(rec.length>Math.min(8,list.length-1))rec.shift();return w;};}
@@ -1481,7 +1481,7 @@ if(S.parels==null){S.parels=alleTests().reduce((a,t)=>a+(t.ok||0),0)+sterTotaal(
 /* ---------- aanmelden en online bewaren ---------- */
 function fetchT(url,opt,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);return fetch(url,{...opt,signal:c.signal,cache:'no-store'}).finally(()=>clearTimeout(t));}
 async function post(qs,o,ms){const r=await fetchT(API_URL+qs,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(o)},ms);return r.json();}
-const datumKort=t=>{const d=new Date(t);return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
+const datumKort=t=>{const d=new Date(t);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');};
 function samenvatting(){
  try{
  const tests=alleTests(),g=GORDELS[gordel()],bex=besteExamen(),L=S.level||1;
@@ -1568,7 +1568,7 @@ async function syncPull(eerste){
  try{const r=await fetchT(API_URL+'?t='+SYNC.token+'&l='+encodeURIComponent(SYNC.leerling),{method:'GET'},20000);const j=await r.json();if(j.ok&&Array.isArray(j.leerlingen)){SYNC.leerlingen=j.leerlingen;saveMeta();}
   if(!j.ok){if(j.fout==='sessie'||j.fout==='geen leerling'){sessieWeg(j.fout==='geen leerling'?'Er hoort nog geen leerling bij deze gebruiker. Vraag papa om dat in te stellen.':'');return;}setSync('fout');return;}
   if(SYNC.ro){if(bezig()){SYNC.wacht={data:j.data,rev:j.rev};setSync('');return;}S=j.data?samen(j.data):leeg();SYNC.basis=j.rev;bewaar(true);setSync('');if(eerste||$('.hero .pic')){pasThemaToe();toonDojo();}else balk();return;}
-  if(eerste&&!j.data&&!alleTests().length&&!klaarAantal()){setSync('ok');SYNC.basis=j.rev;saveMeta();return eersteKeer();}
+  if(eerste&&!j.data&&!S._vervang&&!alleTests().length&&!klaarAantal()&&!(S.parels>0)){setSync('ok');SYNC.basis=j.rev;saveMeta();return eersteKeer();}
   if(j.rev===SYNC.basis&&j.data){if(SYNC.dirty)syncPush();else setSync('ok');if(eerste){pasThemaToe();toonDojo();naRust();}return;}
   neemServer(j.data,j.rev);if(eerste&&!bezig()){pasThemaToe();toonDojo();naRust();}
  }catch(e){setSync('fout');if(eerste){pasThemaToe();toonDojo();}}
@@ -1577,12 +1577,13 @@ function beacon(){if(!ONLINE||!SYNC.token||SYNC.ro||!SYNC.dirty||!navigator.send
 function sessieWeg(msg){SYNC.token='';SYNC.basis=0;saveMeta();KEY='inko.v1.niemand';S=leeg();setSync('');toonLogin(msg||'Je bent afgemeld. Meld je opnieuw aan.');}
 async function afmelden(){
  if(SYNC.dirty&&!SYNC.ro){await syncPush();}
- const t=SYNC.token;try{localStorage.removeItem(KEY);}catch(e){}
- SYNC.token='';SYNC.basis=0;saveMeta();KEY='inko.v1.niemand';S=leeg();pasThemaToe();setSync('');toonLogin('Je bent afgemeld.');
+ const veilig=SYNC.ro||!SYNC.dirty;
+ const t=SYNC.token;try{if(veilig){localStorage.removeItem(KEY);if(SYNC.ro)(SYNC.leerlingen||[]).forEach(l=>localStorage.removeItem('inko.v1.kijk.'+l));}}catch(e){}
+ SYNC.token='';SYNC.basis=0;saveMeta();KEY='inko.v1.niemand';S=leeg();pasThemaToe();setSync('');toonLogin(veilig?'Je bent afgemeld.':'Je bent afgemeld. Je laatste oefening kon nog niet online bewaard worden (geen verbinding). Ze staat nog op deze computer en wordt bewaard zodra je hier opnieuw aanmeldt.');
  try{await post('?t='+t,{actie:'afmelden'},8000);}catch(e){}
 }
 function toonLogin(msg){
- RUN=null;ACT=null;WACHT=null;$('#gbalk')?.remove();
+ try{examStop();if(ACT&&ACT.stop)ACT.stop();}catch(e){}sluitModal();RUN=null;ACT=null;WACHT=null;$('#gbalk')?.remove();
  app.innerHTML=`<header class="band hero"><div class="hero-in"><div>
   <h1>Inko&#39;s Typschool</h1><p class="lead">Meld je aan om te oefenen. Je voortgang wordt dan automatisch online bewaard, ook als je op een andere computer typt.</p>
   <form id="lgF" class="set login" autocomplete="on" style="max-width:420px;margin-top:18px">

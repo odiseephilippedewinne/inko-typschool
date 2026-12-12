@@ -83,10 +83,20 @@ function aanmelden(naam, wachtwoord) {
     return json({ ok: false, fout: 'fout' });
   }
   cache.remove(sleutel);
+  ruimOp();
   const token = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '');
   props().setProperty('sessie_' + token, JSON.stringify({ naam: naam, verloopt: Date.now() + SESSIE_DAGEN * 86400000 }));
   const lijst = lijstVan(naam, g);
   return json({ ok: true, token: token, naam: naam, rol: g.rol, leerling: lijst[0] || '', leerlingen: lijst });
+}
+
+// verlopen sessies opruimen, zodat de scripteigenschappen niet blijven groeien
+function ruimOp() {
+  const p = props(), alles = p.getProperties(), nu = Date.now();
+  Object.keys(alles).forEach(k => {
+    if (k.indexOf('sessie_') !== 0) return;
+    try { if (JSON.parse(alles[k]).verloopt < nu) p.deleteProperty(k); } catch (err) { p.deleteProperty(k); }
+  });
 }
 
 function sessie(e) {
